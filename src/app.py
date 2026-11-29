@@ -15,14 +15,14 @@ REGION = ["sido", "district"]
 AREA = ["sido", "district", "type"]
 
 VIEWS = {
-    "institutions": ("의료기관 검색", ["name", "type", "ownership", "sido", "district"], ["기관명", "종별", "설립구분", "시도", "시군구", "주소", "전화번호", "개설일"]),
-    "departments": ("진료과목별 기관", ["dept", "sido", "district", "type", "min_specialists"], ["기관명", "종별", "시도", "시군구", "진료과목", "전문의 수", "주소", "전화번호"]),
+    "institutions": ("의료기관 검색", ["name", "sido", "district", "type", "ownership"], ["기관명", "종별", "설립구분", "주소", "전화번호", "개설일"]),
+    "departments": ("진료과목별 기관 조회", ["dept", "sido", "district", "type", "min_specialists"], ["기관명", "진료과목", "전문의 수", "주소"]),
     "regions": ("지역별 의료기관 수 집계", ["group", "sido", "type", "year_from", "year_to"], ["시도", "시군구", "종별", "기관 수"]),
-    "diseases": ("질병으로 진료과 찾기", ["disease", "top_depts", "sido", "district"], ["상병코드", "상병명", "진료과목", "순위", "환자 수", "비율", "지역 기관 수", "기관 목록"]),
-    "equipment": ("의료장비 보유 기관", ["equipment", "sido", "district", "type", "quantity"], ["기관명", "종별", "시도", "시군구", "장비", "대수", "주소"]),
-    "hours": ("요일·시각별 진료", ["weekday", "dept", "time", "sido", "district", "type"], ["기관명", "종별", "시군구", "진료과목", "진료 시작", "진료 종료", "주소", "전화번호"]),
-    "programs": ("지정·시범사업 참여", ["program", "sido", "district", "type"], ["기관명", "종별", "시도", "시군구", "지정·시범사업", "주소", "전화번호"]),
-    "rankings": ("진료과목 다양성 순위", ["min_depts", "type", "sido"], ["기관명", "종별", "시도", "시군구", "진료과목 수", "전문의 합계", "주소"]),
+    "diseases": ("질병 안내", ["disease", "top_depts", "sido", "district"], ["상병명", "진료과목", "환자 수", "비율", "해당 진료과목 개설 기관"]),
+    "equipment": ("의료장비 보유 기관", ["equipment", "sido", "district", "type", "quantity"], ["기관명", "장비명", "보유 대수"]),
+    "hours": ("요일·시각별 진료 가능 기관", ["weekday", "time", "dept", "sido", "district", "type"], ["기관명", "진료 시작 시각", "진료 종료 시각"]),
+    "programs": ("지정·시범사업 참여 기관", ["program", "sido", "district", "type"], ["기관명", "참여 사업", "주소"]),
+    "rankings": ("진료과목이 다양한 기관 순위", ["min_depts", "type", "sido"], ["기관명", "진료과목 수", "순위"]),
 }
 
 # 라벨, 입력 유형, 필수 여부, 기본값, 최솟값, 최댓값
@@ -33,12 +33,12 @@ FIELDS = {
     "sido": ("시도", "select", False, "", None, None),
     "district": ("시군구", "select", False, "", None, None),
     "dept": ("진료과목", "select", True, "", None, None),
-    "disease": ("질병명 또는 상병코드", "text", True, "", None, None),
-    "equipment": ("장비", "select", True, "", None, None),
-    "quantity": ("최소 대수", "number", False, "", 1, 9999),
+    "disease": ("질병명 또는 상병기호", "text", True, "", None, None),
+    "equipment": ("장비 종류", "select", True, "", None, None),
+    "quantity": ("최소 보유 대수", "number", False, "", 1, 9999),
     "weekday": ("요일", "select", True, "", None, None),
     "time": ("시각", "time", False, "", None, None),
-    "program": ("지정·시범사업", "select", True, "", None, None),
+    "program": ("사업 종류", "select", True, "", None, None),
     "group": ("집계 단위", "select", False, "sido", None, None),
     "year_from": ("개설 연도부터", "number", False, "", 1, 9999),
     "year_to": ("개설 연도까지", "number", False, "", 1, 9999),
@@ -162,17 +162,16 @@ def institution_query(view, values):
     if view == "rankings":
         condition, params = where(filters)
         return f"""
-            SELECT i.inst_nm, i.type_nm, i.sido_nm, i.sigungu_nm,
-                   COUNT(*) AS dept_count, SUM(j.specialist_cnt) AS specialist_total, i.address
+            SELECT i.inst_nm, COUNT(*) AS dept_count
             FROM v_institution i JOIN institution_dept j ON j.inst_id = i.inst_id
-            {condition} GROUP BY i.inst_id, i.inst_nm, i.type_nm, i.sido_nm, i.sigungu_nm, i.address
+            {condition} GROUP BY i.inst_id, i.inst_nm
             HAVING COUNT(*) >= ?
             ORDER BY dept_count DESC, i.inst_nm, i.inst_id
         """, params + [int(values["min_depts"])]
 
     # 의료기관 검색
     if view == "institutions":
-        columns = "i.inst_nm, i.type_nm, i.ownership_nm, i.sido_nm, i.sigungu_nm, i.address, i.phone, i.opened_on"
+        columns = "i.inst_nm, i.type_nm, i.ownership_nm, i.address, i.phone, i.opened_on"
         if values["name"]:
             filters.append(("LOWER(i.inst_nm) LIKE LOWER(?) ESCAPE '!'", f"%{escape_like(values['name'])}%"))
         if values["ownership"]:
@@ -183,14 +182,13 @@ def institution_query(view, values):
         # 진료과목별 기관 조회
         if view == "departments":
             source += " JOIN dept d ON d.dept_cd = j.dept_cd"
-            columns = "i.inst_nm, i.type_nm, i.sido_nm, i.sigungu_nm, d.dept_nm, j.specialist_cnt, i.address, i.phone"
+            columns = "i.inst_nm, d.dept_nm, j.specialist_cnt, i.address"
             if values["min_specialists"]:
                 filters.append(("j.specialist_cnt >= ?", int(values["min_specialists"])))
             order = f"j.specialist_cnt DESC, {order}"
         else:
-            source += " JOIN dept d ON d.dept_cd = j.dept_cd"
             # 요일·시각별 진료 가능 기관 조회
-            columns = "i.inst_nm, i.type_nm, i.sigungu_nm, d.dept_nm, h.open_time, h.close_time, i.address, i.phone"
+            columns = "i.inst_nm, h.open_time, h.close_time"
             source += " JOIN business_hours h ON h.inst_id = i.inst_id"
             filters.append(("h.weekday = ?", int(values["weekday"])))
             if values["time"]:
@@ -199,13 +197,13 @@ def institution_query(view, values):
     # 의료장비 보유 기관 조회
     elif view == "equipment":
         source += " JOIN institution_equip j ON j.inst_id = i.inst_id JOIN equipment_type e ON e.equip_cd = j.equip_cd"
-        columns = "i.inst_nm, i.type_nm, i.sido_nm, i.sigungu_nm, e.equip_nm, j.qty, i.address"
+        columns = "i.inst_nm, e.equip_nm, j.qty"
         filters += [("j.equip_cd = ?", values["equipment"]), ("j.qty >= ?", int(values["quantity"] or 1))]
         order = f"j.qty DESC, {order}"
     # 지정·시범사업 참여 기관 조회
     elif view == "programs":
         source += " JOIN institution_program j ON j.inst_id = i.inst_id JOIN program p ON p.program_cd = j.program_cd"
-        columns = "i.inst_nm, i.type_nm, i.sido_nm, i.sigungu_nm, p.program_nm, i.address, i.phone"
+        columns = "i.inst_nm, p.program_nm, i.address"
         filters.append(("j.program_cd = ?", values["program"]))
 
     condition, params = where(filters)
@@ -284,24 +282,16 @@ def disease_results(values):
         guide_rows = guides.get(group, [])
         if not guide_rows:
             guide_rows = [{}]
-        rank = 0
         for row in guide_rows:
-            rank += 1
             patients = row.get("patient_cnt")
             dept = row.get("dept_cd")
-            rank_no = None
             share = None
-            local_count = None
-            if dept:
-                rank_no = rank
-                local_count = local_counts.get(dept, 0)
             if patients is not None and totals.get(group, 0):
                 share = 100 * patients / totals[group]
             results.append({
-                "dis_cd": match["dis_cd"], "dis_nm": match["dis_nm"], "dept_nm": row.get("dept_nm"),
-                "rank_no": rank_no, "patient_cnt": patients,
+                "dis_nm": match["dis_nm"], "dept_nm": row.get("dept_nm"), "patient_cnt": patients,
                 "share": share,
-                "local_count": local_count, "dept_cd": dept,
+                "dept_cd": dept if local_counts.get(dept, 0) else None,
             })
     return results
 
@@ -378,6 +368,9 @@ def search(view="institutions"):
         else:
             sql, params = institution_query(view, values)
             rows = query(sql + " LIMIT ? OFFSET ?", params + [PAGE_SIZE + 1, offset])
+            if view == "rankings":
+                for rank, row in enumerate(rows, start=offset + 1):
+                    row["rank_no"] = rank
     return render_template("index.html", view=view, views=VIEWS, title=title, fields=fields,
                            field_specs=FIELDS, values=values, options=options, headings=headings,
                            rows=rows[:PAGE_SIZE], next_page=len(rows) > PAGE_SIZE, page=page,

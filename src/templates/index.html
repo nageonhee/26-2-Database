@@ -63,7 +63,7 @@
               {% for row in rows %}
                 <tr>{% for key, value in row.items() %}
                   {% if view == 'diseases' and key == 'dept_cd' %}
-                    <td>{% if row.local_count %}<a href="{{ url_for('search', view='departments', dept=value, sido=values.sido, district=values.district) }}">기관 보기</a>{% else %}—{% endif %}</td>
+                    <td>{% if value %}<a href="{{ url_for('search', view='departments', dept=value, sido=values.sido, district=values.district) }}">기관 보기</a>{% else %}—{% endif %}</td>
                   {% elif not (view == 'regions' and values.group == 'sido' and key == 'sigungu_nm') %}
                     <td>{% if key == 'share' and value is not none %}{{ '%.1f'|format(value) }}%{% else %}{{ value|cell }}{% endif %}</td>
                   {% endif %}
